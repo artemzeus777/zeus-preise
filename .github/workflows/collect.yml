@@ -1,0 +1,44 @@
+name: Preise sammeln
+
+# every hour (also when your PC is off), on demand, and once after every change to the collector
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bisherigen Verlauf holen (Branch "data")
+        run: |
+          mkdir -p state
+          if git fetch --depth 1 origin data; then
+            git --work-tree=state checkout FETCH_HEAD -- .
+          fi
+
+      - name: Neue Preise von TSM holen
+        run: python3 collect.py state
+
+      - name: Verlauf speichern (Branch "data" bleibt immer nur ein Stand, damit das Projekt klein bleibt)
+        run: |
+          cd state
+          rm -rf .git
+          git init -q -b data
+          git config user.name "zeus-bot"
+          git config user.email "zeus-bot@users.noreply.github.com"
+          git add -A
+          git commit -qm "Preise $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
